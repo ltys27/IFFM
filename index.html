@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#10141a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fuel Ladder">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Hold Fuel Ladder</title>
+<meta name="claude:search" content="A holding fuel calculator for airline arrivals. Enter fuel on board, final reserve, approach fuel, holding fuel flow and trip fuel to any number of alternates, and it derives ranked trigger fuels, holding minutes and clock times for divert, commit with minimum fuel and mayday fuel. Laid out like a flight plan fuel block with a vertical fuel tape.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical, flight-deck precise, calm under pressure
+   IDEA: the OFP fuel block plus an FMS fuel tape — triggers as tape marks
+   PICTURE: a vertical fuel tape with ranked alternate marks, DEST floor and MAYDAY zone and the live FOB pointer
+   COLOUR and TYPE: white paper, ink, FMS magenta for triggers, cyan for "you are here", red only for MAYDAY; Barlow Condensed figures
+   LAYOUT: inputs left, live tape + ladder right; stacks below 760px */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10141a);--ink:light-dark(#13181f,#e9edf2);--mute:light-dark(#5d6873,#97a3ae);--line:light-dark(#d9dee4,#2a323c);--field:light-dark(#f4f6f8,#18202a);--mag:light-dark(#c2127e,#ff5cb6);--cy:light-dark(#007c99,#4fd2ef);--ok:light-dark(#1d7a3a,#5bd28a);--warn:light-dark(#a86400,#f0b04a);--red:light-dark(#c1121f,#ff5a63);--co:light-dark(#6d3fc9,#b79aff);--dv:light-dark(#d9730d,#ffa94d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.num,.fig-n{font-family:"Barlow Condensed",Barlow,sans-serif;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{padding:22px max(4vw,16px) 6px;max-width:1240px;margin:auto}
+h1{font:700 clamp(30px,4.4vw,44px)/1.05 "Barlow Condensed",sans-serif;margin:0 0 6px;text-wrap:balance}
+.lede{color:var(--mute);margin:0;max-width:68ch}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px;max-width:1240px;margin:auto;padding:16px max(4vw,16px) 40px}
+@media(max-width:760px){.wrap{grid-template-columns:minmax(0,1fr)}.out{order:-1}}
+fieldset{border:1px solid var(--line);border-radius:10px;margin:0 0 14px;padding:12px 14px 6px}
+legend{font-weight:600;padding:0 6px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 132px;align-items:center;gap:10px;margin-bottom:8px}
+.row label{font-size:15px}.row small{display:block;color:var(--mute);font-size:13px;line-height:1.3}
+input[type=number],input[type=text]{width:100%;font:600 18px "Barlow Condensed",sans-serif;padding:9px 10px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink);text-align:right}
+input[type=text]{text-align:left}
+#entry,#eat,#tnow{text-align:right}
+select{width:100%;font:600 18px "Barlow Condensed",sans-serif;padding:9px 10px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--cy);outline-offset:2px}
+.optbox{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 10px}.optbox summary{cursor:pointer;font-weight:600;min-height:28px;color:var(--mute)}.optbox[open] summary{margin-bottom:8px;color:var(--ink)}
+.btns{margin-bottom:14px}
+#alts:not(.showref) .aref{display:none}
+.gate{display:flex;gap:10px;align-items:center;margin:2px 0 10px;font-size:14px;color:var(--mute)}
+.gate input{flex:none;width:22px;height:22px;accent-color:var(--mag)}
+.ahead,.arow{display:grid;grid-template-columns:30px minmax(0,1fr) 110px 44px;gap:8px;align-items:center}
+.ahead{font-size:13px;color:var(--mute);margin-bottom:4px}
+.arow{margin-bottom:8px}.arow input[type=checkbox]{width:22px;height:22px;accent-color:var(--mag)}
+.arow .x{padding:0;min-width:44px;font-size:20px;line-height:1}
+.aitem{margin-bottom:10px}.aitem .arow{margin-bottom:4px}
+.aref{margin-left:38px;font-size:13px;color:var(--mute);line-height:1.35}
+.aref label{display:flex;align-items:center;gap:8px;margin-bottom:3px;color:var(--ink);font-size:14px}
+.aref input{width:110px;min-height:40px;padding:6px 10px}.aref small{display:block}
+.addrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:4px 0 10px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 15px Barlow,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink)}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+</style>
+<header class="top">
+  <h1>Hold fuel ladder</h1>
+  <p class="lede">Your divert gates: the FOB at which to decide, and the FOB at which to leave, for each alternate. Gate = Final Reserve Fuel + diversion fuel + coordination. Built on OM-A 12.22.10 to 12.22.17 and the WSSS Airport Briefing.</p>
+</header>
+<main class="wrap">
+<section class="in" aria-label="Inputs">
+  <fieldset><legend>Gate inputs</legend>
+    <div class="row"><label for="ac">Aircraft<small>sets the OM-A 12.22.9 quick-reference FRF</small></label><select id="ac"><option value="A320CEO">A320ceo</option><option value="A320NEO">A320neo</option><option value="A321">A321neo</option></select></div>
+    <div class="row"><label for="frf">Final Reserve Fuel, kg<small>Use the Alternate Holding Fuel on the OFP. Reference: A320ceo 1,200, A320neo 1,200, A321neo 1,450</small></label><input id="frf" type="number" step="50" inputmode="numeric"></div>
+    <div class="row"><label for="ff">Holding fuel flow, kg/min<small>Both engines, clean at green dot (lowest hourly burn, FCTM PR-NP-SOP-180)</small></label><input id="ff" type="number" step="1" inputmode="numeric"></div>
+    <div class="row"><label for="coord">Coordination time, min<small>from the diversion decision to leaving the hold: ATC, IOCC, cabin, FMS, briefing</small></label><input id="coord" type="number" step="1" inputmode="numeric"></div>
+  </fieldset>
+  <fieldset><legend>Alternates</legend>
+    <p class="note" style="margin:0 0 8px">Diversion fuel from the hold to touchdown at each alternate (SEC F-PLN: FOB minus EFOB at the alternate). Untick one that is not usable.</p>
+    <div class="ahead"><span>Use</span><span>Alternate</span><span>From hold, kg</span><span></span></div>
+    <div id="alts"></div>
+    <div class="addrow"><input id="newAlt" type="text" placeholder="ICAO, e.g. WMKM" aria-label="New alternate" autocomplete="off"><button id="addAlt" class="ghost" type="button">Add</button></div>
+    <label class="gate"><input id="showRef" type="checkbox"> Show From DEST figures and Airport Briefing notes (optional)</label>
+  </fieldset>
+  <fieldset><legend>Hold, for the map</legend>
+    <div class="row"><label for="hold">Hold<small>shows where it sits against WSSS and your alternates</small></label><select id="hold"></select></div>
+    <div class="row" id="fixRow"><label for="fix">Other fix name</label><input id="fix" type="text"></div>
+    <div id="posRow"><div class="row"><label for="olat">Latitude, decimal °<small>north positive, e.g. 2.25. For the map only</small></label><input id="olat" type="number" step="0.01" inputmode="decimal"></div>
+    <div class="row"><label for="olon">Longitude, decimal °<small>east positive, e.g. 104.10</small></label><input id="olon" type="number" step="0.01" inputmode="decimal"></div></div>
+  </fieldset>
+  <div class="btns"><button id="copy">Copy brief</button><button id="ex" class="ghost">Load WSSS example</button><button id="clr" class="ghost">Clear</button></div>
+  <details class="optbox"><summary>Optional: FOB, clock times and EAT</summary>
+    <p class="note">FOB places you on the tape. A time with it turns each gate into a clock time to compare with an EAT. A later FOB with its time checks your actual burn.</p>
+    <div class="row"><label for="fob">FOB, kg</label><input id="fob" type="number" step="50" inputmode="numeric"></div>
+    <div class="row"><label for="entry">Time of that FOB, HHMM</label><input id="entry" type="text" inputmode="numeric" maxlength="5" placeholder="HHMM" autocomplete="off"></div>
+    <div class="row"><label for="eat">EAT, HHMM (blank if none)</label><input id="eat" type="text" inputmode="numeric" maxlength="5" placeholder="HHMM" autocomplete="off"></div>
+    <div class="row"><label for="now">Later FOB, kg</label><input id="now" type="number" step="50" inputmode="numeric"></div>
+    <div class="row"><label for="tnow">Time of the later FOB, HHMM</label><input id="tnow" type="text" inputmode="numeric" maxlength="5" placeholder="HHMM" autocomplete="off"></div>
+    <label class="gate"><input id="c5" type="checkbox"> Holding in CONF 1 at S speed: add 5% (FCOM 1A)</label>
+  </details>
+  <details class="optbox"><summary>Optional: DEST floor and missed approach line</summary>
+    <div class="row"><label for="app">Fuel burned from the hold to landing at destination, kg<small>MCDU FUEL PRED: FOB minus EFOB at destination. Example: FOB 3,400, EFOB 2,800, enter 600. OM-A counts this as the rest of your trip fuel</small></label><input id="app" type="number" step="50" inputmode="numeric"></div>
+    <div class="row"><label for="vec">Vector allowance, kg</label><input id="vec" type="number" step="50" inputmode="numeric"></div>
+  </details>
+  <details class="optbox"><summary>Optional: commit to destination conditions</summary>
+    <p class="note">Continue with no alternate only if all four are met (12.22.10.8), and FOB ≥ trip + destination FRF.</p>
+    <label class="gate"><input id="c1" type="checkbox"> 1. Decision made 1 hr or less from destination</label>
+    <label class="gate"><input id="c2" type="checkbox"> 2. Actual and forecast wx ETA → ETA+1 h considered. Guide: visual landing from 500 ft above applicable minima</label>
+    <label class="gate"><input id="c3" type="checkbox"> 3. Two independent runways available</label>
+    <label class="gate"><input id="c4" type="checkbox"> 4. No known or probable ATC delays, or delays ETA → ETA+1 h accounted for with landing assured at not less than FRF</label>
+  </details>
+  <details class="optbox"><summary>Optional: MCDU LAST EXIT cross-check</summary>
+    <p class="note" style="margin:0 0 8px">HOLD page LAST EXIT is the fuel at which EXTRA reaches zero: reach DEST, then the FMS alternate plus FINAL. It should sit near the M/A line for the same alternate. The FMS assumes FL220 under 200 nm, constant wind and CI 0 (FCTM PR-NP-SOP-180, FCOM DSC-22_20).</p>
+    <div class="row"><label for="fmsAlt">Alternate in the FMS</label><select id="fmsAlt"></select></div>
+    <div class="row"><label for="lastExit">LAST EXIT fuel<small>kg, or tonnes as shown (2.9)</small></label><input id="lastExit" type="number" step="0.1" inputmode="decimal"></div>
+    <p class="note" id="xchk" style="margin:0 0 8px"></p>
+  </details>
+</section>
+
+<style>
+.out{position:sticky;top:12px;align-self:start}
+@media(max-width:760px){.out{position:static}}
+.panel{border:1px solid var(--line);border-radius:12px;padding:16px;display:grid;grid-template-columns:140px minmax(0,1fr);gap:16px}
+.panel .fig{grid-row:1/span 2}.panel .full{grid-column:2}
+@media(max-width:600px){.panel{grid-template-columns:124px minmax(0,1fr);padding:12px;gap:10px}.panel .fig{grid-row:auto;min-height:260px}.panel .full{grid-column:1/-1}}
+.fig{position:relative;min-height:420px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.big{font:700 clamp(30px,5vw,46px)/1 "Barlow Condensed",sans-serif;margin:2px 0 2px}
+.cap{color:var(--mute);font-size:14px;margin:0}
+.status{border-left:4px solid var(--cy);padding:6px 10px;margin:12px 0;font-weight:600}
+.status.warn{border-color:var(--warn)}.status.bad{border-color:var(--red);color:var(--red)}.status.ok{border-color:var(--ok)}
+.lad{width:100%;border-collapse:collapse;font-size:15px}
+.lad td{padding:8px 4px;border-top:1px solid var(--line);vertical-align:top}
+.lad td.n{text-align:right;white-space:nowrap;font:600 18px "Barlow Condensed",sans-serif}
+.lad .t{font-weight:600}.lad .s{color:var(--mute);font-size:13px}
+.dec{color:var(--co);font-weight:600}
+.bar{display:flex;height:10px;margin:6px 0 2px;border-radius:3px;overflow:hidden;background:var(--field)}.bar i{display:block;height:100%}
+.bf{background:var(--red);opacity:.55}.bd{background:var(--dv)}.bc{background:var(--co)}
+.leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);margin:0 0 8px}.leg i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.k{color:var(--mag)}.c{color:var(--cy)}
+.lad td.dec{color:var(--co)}.lad td.k{color:var(--mag)}.lad td.r{color:var(--red)}.lad td.c{color:var(--cy)}.gn{font-size:17px}.r{color:var(--red)}
+.chk{font-size:14px;margin:10px 0 0}
+.mapcard{border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:14px}
+.mh{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:0 0 8px}
+.map{position:relative;height:300px;margin-bottom:8px;background:var(--field);border-radius:8px;overflow:hidden}.map>svg{position:absolute;inset:0;width:100%;height:100%}
+</style>
+<section class="out" aria-label="Result">
+  <div class="panel">
+    <div class="fig"><svg id="tape" role="img" aria-label="Fuel tape with trigger marks"></svg></div>
+    <div class="head">
+      <p class="cap" id="nextCap">Next decision</p>
+      <div class="big" id="nextBig">—</div>
+      <p class="cap" id="nextSub"></p>
+      <div class="status" id="status">Enter inputs.</div>
+    </div>
+    <div class="full">
+      <p class="leg" id="leg"></p>
+      <table class="lad"><tbody id="lad"></tbody></table>
+      <p class="chk" id="chk"></p>
+    </div>
+  </div>
+  <div class="mapcard">
+    <h2 class="mh">Where the hold sits</h2>
+    <div class="map"><svg id="map" role="img" aria-label="Map of the hold, destination and alternates"></svg></div>
+    <table class="lad"><tbody id="mapList"></tbody></table>
+    <p class="note" id="mapNote"></p>
+    <p class="note">Hold fixes from AIP Singapore ENR 3.6 and AD 2 WSSS. Aerodrome positions approximate. Other holds shown by letter. An aerodrome more than 1.5° beyond the hold and WSSS is shown as an arrow at the edge.</p>
+  </div>
+  <p class="note">Illustrative figures in the example only. ZFW, hold location, wx and ATC decide. Verify against the current OM-A.</p>
+</section>
+</main>
+<style>
+.guide{max-width:1240px;margin:auto;padding:0 max(4vw,16px) 28px}
+.guide details{border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.guide summary{font-weight:600;cursor:pointer;min-height:28px}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:10px}
+@media(max-width:760px){.steps{grid-template-columns:minmax(0,1fr)}}
+.steps h3{font:700 19px/1.2 "Barlow Condensed",sans-serif;margin:0 0 4px;color:var(--mag)}
+.gh{font:700 19px/1.2 "Barlow Condensed",sans-serif;margin:16px 0 6px}
+.steps ol{margin:0;padding-left:20px;font-size:15px}.steps li{margin-bottom:4px}
+</style>
+<section class="guide" aria-label="In-flight fuel management sequence">
+  <details><summary>Before TOD: in-flight fuel management sequence (OM-A 12.22.10, 12.22.17)</summary>
+  <div class="steps">
+    <div><h3>1 · Conserve fuel</h3><ol><li>Adjust cost index</li><li>Obtain direct routing</li><li>Fly optimum levels</li></ol><p class="note">Target: EFOB at DEST ≥ ALTN + 30 min holding (15 min if visual from 500 ft above minima at DEST and ALTN). 12.22.10.3–4</p></div>
+    <div><h3>2 · Replan in flight</h3><ol><li>Renominate a closer destination alternate</li><li>Recalculate alternate fuel from TOD instead of MAP</li><li>Still short: renominate destination to a closer Enroute Destination</li></ol><p class="note">Start any diversion before TOD at destination. 12.22.10.5–7</p></div>
+    <div><h3>3 · Continue without an alternate</h3><ol><li>Decision 1 hr or less from destination</li><li>Wx ETA → ETA+1 h, guide: visual from 500 ft above minima</li><li>Two independent runways</li><li>No known/probable ATC delays, or delays accounted for</li></ol><p class="note">Land with not less than FRF. Then declare MINIMUM / MAYDAY FUEL as appropriate. 12.22.10.8, 12.22.13</p></div>
+  </div>
+  <h3 class="gh">Before-TOD check (12.22.10.4a)</h3>
+  <div class="row"><label for="tEfob">EFOB at DEST, kg<small>FUEL PRED</small></label><input id="tEfob" type="number" step="50" inputmode="numeric"></div>
+  <div class="row"><label for="tAlt">Destination alternate</label><select id="tAlt"></select></div>
+  <label class="gate"><input id="tVis" type="checkbox"> Wx at DEST and ALTN: visual landing possible from 500 ft above applicable minima (15 min holding instead of 30)</label>
+  <div class="status" id="tOut"></div>
+  <p class="note">OM-A gives no kg figure for 15 min holding. This check uses half the FRF entered above, since FRF is 30 min of holding.</p>
+  <h3 class="gh">Singapore arrivals (Airport Briefing WSSS, 01 NOV 2026)</h3>
+  <p class="note">STA 0830–1030Z: flights are planned with 15 min additional fuel for expected arrival delay. STA within 1 h of a TEMPO with visibility at or below 3,000 m in TSRA, 0600–1100Z: 30 min additional fuel, inclusive of the 15. If WSAP is closed and WIDD is unavailable, WSAP becomes primary with 500 kg added operational fuel (A320). TCAS hotspots: PU90, RAXIM, PIBAP, NUFFA, VIRID north; TOMAN, KARTO east.</p>
+  <h3 class="gh">After a diversion or a low-fuel arrival</h3>
+  <p class="note">Voyage Report when landing with less than Alternate Fuel + FRF, or when in-flight fuel management measures were adopted: FOB indication on landing, DEST and ALTN weather, reasons (12.22.14). Enter any diversion or renomination in the OFP (12.22.11). Diverting: consider a company destination, inform the Company or its agents, and plan to arrive with FRF (12.22.11).</p>
+  </details>
+</section>
+<style>
+.tbl{max-width:1240px;margin:auto;padding:0 max(4vw,16px) 48px}
+.tbl h2{font:700 28px/1.1 "Barlow Condensed",sans-serif;margin:0 0 4px}
+.scroll{overflow-x:auto}
+.ht{width:100%;border-collapse:collapse;font-size:15px;margin-top:10px}
+.ht th{white-space:nowrap;font-weight:600;color:var(--mute);text-align:right;padding:6px;border-bottom:1px solid var(--line)}
+.ht th:first-child,.ht td:first-child{text-align:left}
+.ht td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;font:600 17px "Barlow Condensed",sans-serif;white-space:nowrap}
+.ht td:first-child{font-family:Barlow,sans-serif;font-weight:500;font-size:15px}
+.ht tr{cursor:pointer}.ht tr.sel td{background:var(--field)}
+.ht .gap{color:var(--mute)}
+</style>
+<section class="tbl" aria-label="All holds">
+  <details class="optbox"><summary>Optional: gates for every hold</summary>
+  <p class="note">Fill remaining trip fuel (APP) and alternate fuel once for each hold (SEC F-PLN from the hold fix at a typical arrival weight), then refine in flight. Tap a row to select that hold. Columns after APP show each alternate's direct-from-hold trigger (alternate fuel from hold + FRF) and the DEST floor. Min = holding from FOB at entry until the highest usable trigger.</p>
+  <div class="scroll"><table class="ht"><thead id="hth"></thead><tbody id="ht"></tbody></table></div>
+  </details>
+</section>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const HOLDS=[['A','MABAL'],['B','KILOT'],['C','PASPU'],['D','NYLON'],['E','HOSBA'],['F','KEXAS'],['G','KARTO'],['H','UGEBO'],['I','REPOV'],['J','REMES'],['K','SAMKO'],['L','BOBAG'],['M','VAMPO']];
+/* Airport Briefing WSSS 01 NOV 2026, A320 column: alternate fuel from WSSS, nominal, guidance only */
+const PRE={
+  WSAP:{d:804,nm:76,t:'0:18',pref:'1 (2 when WSAP closed)',note:'Open Mon to Fri 2300–1100Z; Sat, Sun, PH closed (opens at 30 min notice). Needs ceiling 500 ft or vis 3,000 m within ±1 h of ETA. Contact IOCC early. Land 500 ft past threshold (arrestor barriers).'},
+  WIDD:{d:590,nm:67,t:'0:18',pref:'2 (1 when WSAP closed)',note:'Closures by NOTAM. Autoland not approved RWY 04.'},
+  WMKJ:{d:589,nm:119,t:'0:13',pref:'3',note:'Open 2230–1600Z. Prior permission 0000–0630 LT. Apron may be congested after multiple diversions; possible backtrack.'},
+  WMKK:{d:1717,nm:234,t:'0:42',pref:'4',note:''}};
+const FRFREF={A320CEO:1200,A320NEO:1200,A321:1450},ACN={A320CEO:'A320ceo',A320NEO:'A320neo',A321:'A321neo'};
+const K='holdFuelLadder.v1',H2='holdFuelLadder.holds.v1';
+const ids=['hold','fix','olat','olon','entry','fob','ff','c5','coord','eat','now','tnow','ac','frf','app','vec','c1','c2','c3','c4','fmsAlt','lastExit','tEfob','tAlt','tVis','showRef'];
+const LET='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{const x=parseFloat(v);return isFinite(x)?x:null};
+const n=i=>num($(i).value);
+const kg=v=>v==null?'—':Math.round(v).toLocaleString('en-US');
+const toMin=t=>{const d=String(t||'').replace(/\D/g,'');if(d.length<3)return null;const v=d.padStart(4,'0').slice(-4),h=+v.slice(0,2),m=+v.slice(2);return h<24&&m<60?h*60+m:null};
+const hhmm=m=>{if(m==null||!isFinite(m))return '—';m=((Math.round(m)%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+String(m%60).padStart(2,'0')};
+const uid=()=>'a'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+/* state */
+let saved=null,hd={};
+try{saved=JSON.parse(localStorage.getItem(K))}catch(_){}
+try{hd=JSON.parse(localStorage.getItem(H2))||{}}catch(_){hd={}}
+let alts=[];
+if(saved&&Array.isArray(saved.alts))alts=saved.alts;
+else if(saved&&(saved.aN||saved.bN)){
+  alts=[{id:'a1',name:saved.aN||'ALT A',gate:!!saved.aG},{id:'a2',name:saved.bN||'ALT B',gate:!!saved.bG}];
+  for(const k in hd){const d=hd[k];if(d&&!d.trips){d.trips={a1:d.aT??'',a2:d.bT??''}}}
+}
+const DEFAULT_ALTS=[{id:'wmkk',name:'WMKK',gate:true},{id:'wmkj',name:'WMKJ',gate:true},{id:'wsap',name:'WSAP',gate:true},{id:'widd',name:'WIDD',gate:true}];
+if(!alts.length)alts=DEFAULT_ALTS.map(a=>({...a}));
+for(const a of alts)if(a.d===undefined)a.d=PRE[a.name]?String(PRE[a.name].d):'';
+const ex={g:{hold:'OTHER',fix:'PIBAP',entry:'1200',fob:3400,ff:40,c5:false,coord:15,eat:'',now:'',tnow:'',ac:'A320CEO',frf:1200,vec:0,c1:true,c2:true,c3:true,c4:true},
+  app:600,trips:{wmkk:1600,wmkj:1400,wsap:1200,widd:1200}};
+
+/* hold selector */
+$('hold').innerHTML=HOLDS.map(([l,h])=>`<option value="${h}">${l}: ${h}</option>`).join('')+'<option value="OTHER">Other fix…</option>';
+const holdKey=()=>$('hold').value==='OTHER'?'OTHER:'+($('fix').value||'').trim().toUpperCase():$('hold').value;
+const holdName=()=>$('hold').value==='OTHER'?($('fix').value||'Other'):$('hold').value;
+const cur=()=>{const k=holdKey();if(!hd[k])hd[k]={app:'',trips:{}};if(!hd[k].trips)hd[k].trips={};return hd[k]};
+let lastKey=null;
+const hasData=d=>!!d&&(!!d.app||Object.values(d.trips||{}).some(v=>v!==''&&v!=null));
+/* a hold with no figures yet inherits the ones in use, so changing hold never blanks the ladder */
+function carry(){const k=holdKey();if(k!=='OTHER:'&&!hasData(hd[k])){const src=hasData(hd[lastKey])?hd[lastKey]:Object.values(hd).find(hasData);if(src)hd[k]={app:src.app,trips:{...src.trips}}}lastKey=k}
+function saveAll(){
+  const o={alts};for(const i of ids){const e=$(i);o[i]=e.type==='checkbox'?e.checked:e.value}
+  try{localStorage.setItem(K,JSON.stringify(o));localStorage.setItem(H2,JSON.stringify(hd))}catch(_){}
+}
+function loadGlobal(o){for(const i of ids){if(!(i in o))continue;const e=$(i);e.type==='checkbox'?e.checked=!!o[i]:e.value=o[i]??''}}
+function loadHold(){
+  $('fixRow').style.display=$('posRow').style.display=$('hold').value==='OTHER'?'':'none';
+  const k=holdKey();$('app').value=(hd[k]&&hd[k].app)??'';renderAlts();
+}
+function fillAltSelects(){
+  for(const id of['fmsAlt','tAlt']){const s=$(id),v=s.value;
+    s.innerHTML=alts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+    if(alts.some(a=>a.id===v))s.value=v}
+}
+
+/* alternates editor */
+function refLine(a){const p=PRE[a.name];return p?`Airport Briefing WSSS: ${p.nm} nm, ${p.t}, ${kg(p.d)} kg nominal, company preference ${p.pref}. ${p.note}`:'No briefing data stored for this aerodrome: use the OFP or FMS ALTN figure.'}
+function renderAlts(){
+  const t=(hd[holdKey()]||{}).trips||{};
+  $('alts').innerHTML=alts.map(a=>`<div class="aitem" data-id="${esc(a.id)}"><div class="arow">
+    <input type="checkbox" class="ag" ${a.gate?'checked':''} aria-label="${esc(a.name)} usable">
+    <input type="text" class="an" value="${esc(a.name)}" aria-label="Alternate name" autocomplete="off">
+    <input type="number" class="at" step="50" inputmode="numeric" value="${esc(t[a.id]??'')}" aria-label="${esc(a.name)} alternate fuel from hold kg" placeholder="kg">
+    <button type="button" class="ghost x" aria-label="Remove ${esc(a.name)}">×</button></div>
+    <div class="aref"><label>From DEST, kg <input type="number" class="ad" step="50" inputmode="numeric" value="${esc(a.d??'')}" aria-label="${esc(a.name)} alternate fuel from destination kg" placeholder="OFP"></label><small>${esc(refLine(a))}</small></div></div>`).join('')||'<p class="note">No alternates. Add one below.</p>';
+  fillAltSelects();
+}
+$('alts').addEventListener('input',e=>{
+  const row=e.target.closest('.aitem');if(!row)return;const a=alts.find(x=>x.id===row.dataset.id);if(!a)return;
+  const c=e.target.classList;
+  if(c.contains('an')){a.name=e.target.value.toUpperCase().slice(0,12);e.target.value=a.name;
+    if(PRE[a.name]&&!a.d){a.d=String(PRE[a.name].d);row.querySelector('.ad').value=a.d}
+    row.querySelector('.aref small').textContent=refLine(a);fillAltSelects()}
+  if(c.contains('ag'))a.gate=e.target.checked;
+  if(c.contains('at'))cur().trips[a.id]=e.target.value;
+  if(c.contains('ad'))a.d=e.target.value;
+  update();
+});
+$('alts').addEventListener('click',e=>{
+  if(!e.target.classList.contains('x'))return;const id=e.target.closest('.aitem').dataset.id;
+  alts=alts.filter(a=>a.id!==id);renderAlts();update();
+});
+function addAlt(){
+  const v=$('newAlt').value.trim().toUpperCase().slice(0,12);if(!v)return;
+  alts.push({id:uid(),name:v,gate:true,d:PRE[v]?String(PRE[v].d):''});$('newAlt').value='';renderAlts();update();
+  const rows=$('alts').querySelectorAll('.at');rows[rows.length-1]?.focus();
+}
+$('addAlt').addEventListener('click',addAlt);
+$('newAlt').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addAlt()}});
+
+/* model */
+let model=null;
+function calc(){
+  const fob=n('fob'),ff0=n('ff'),frf=n('frf'),app=n('app'),vec=n('vec')||0,now=n('now');
+  const e0=toMin($('entry').value),eat=toMin($('eat').value),tnow=toMin($('tnow').value);
+  const ff=ff0!=null&&ff0>0?ff0*($('c5').checked?1.05:1):null;
+  const m={fob,ff,ff0,frf,e0,eat,now,tnow,ok:false};
+  if(frf==null){model=m;return}
+  const live2=now!=null&&tnow!=null;
+  m.refF=live2?now:fob;m.refT=live2?tnow:e0;m.cur=now!=null?now:fob;
+  m.clk=T=>m.refT==null||m.refF==null||!ff?null:m.refT+(m.refF-T)/ff;
+  m.mins=T=>m.cur==null||!ff?null:(m.cur-T)/ff;
+  const trips=(hd[holdKey()]||{}).trips||{};
+  m.app=app;m.vec=vec;m.C=app==null?null:app+vec+frf;
+  m.alts=alts.map(a=>{const trip=num(trips[a.id]),d=num(a.d);return{...a,trip,dn:d,T:trip==null?null:trip+frf,V:d==null||app==null?null:app+vec+d+frf}});
+  const live=m.alts.filter(a=>a.gate&&a.T!=null).sort((x,y)=>y.T-x.T);
+  m.coord=Math.max(0,n('coord')||0);m.cf=ff?m.coord*ff:0;m.noFF=m.coord>0&&!ff;
+  live.forEach((a,i)=>{a.L=LET[i]||'?';a.D=a.T+m.cf});
+  m.live=live;
+  m.via=m.alts.filter(a=>a.gate&&a.V!=null).sort((x,y)=>x.V-y.V)[0]||null;
+  m.commitGate=['c1','c2','c3','c4'].every(i=>$(i).checked);
+  m.commitAt=live.length?live[live.length-1].T:null;
+  m.below=m.C==null?[]:live.filter(a=>a.T<=m.C);
+  if(now!=null&&tnow!=null&&e0!=null&&fob!=null){const dt=((tnow-e0)+1440)%1440;if(dt>0)m.act=(fob-now)/dt}
+  m.ok=true;model=m;
+}
+
+function render(){
+  const m=model,lad=$('lad');
+  if(!m||!m.ok){lad.innerHTML='';$('leg').innerHTML='';$('nextCap').textContent='Gates';$('nextBig').textContent='—';$('nextSub').textContent='';setStatus('Enter the Final Reserve Fuel and an alternate fuel figure to see the gates.','warn');$('chk').textContent='';$('xchk').textContent='';drawTape();tod();return}
+  const tm=T=>{const c=m.clk(T);return c==null?'':hhmm(c)};
+  const cell=(T,cls)=>T==null?'<td class="n"><span class="gap">—</span></td>':`<td class="n ${cls}">${kg(T)}<br><span class="s">${tm(T)}</span></td>`;
+  const sc=Math.max(m.fob||0,m.cur||0,...m.live.map(a=>a.D),1);
+  $('leg').innerHTML=m.live.length?`<span><i class="bf"></i>Final Reserve Fuel</span><span><i class="bd"></i>Diversion fuel, hold to alternate</span>${m.cf?`<span><i class="bc"></i>${m.coord} min coordination</span>`:''}`:'';
+  const rows=m.live.map((a,i)=>{
+    const last=i===m.live.length-1,pc=v=>(100*v/sc).toFixed(1)+'%';
+    const note=last?`<br><span class="s">Last alternate. ${m.commitGate?'Below the leave gate: commit to DEST + MINIMUM FUEL (12.22.13.3)':'Below the leave gate: divert, unless the optional commit conditions are ticked'}</span>`:'';
+    const bar=`<div class="bar" role="img" aria-label="FRF ${kg(m.frf)}, diversion fuel ${kg(a.trip)}, coordination ${kg(m.cf)} kg"><i class="bf" style="width:${pc(m.frf)}"></i><i class="bd" style="width:${pc(a.trip)}"></i><i class="bc" style="width:${pc(m.cf)}"></i></div><span class="s">FRF ${kg(m.frf)} + diversion ${kg(a.trip)}${m.cf?' + coordination '+kg(m.cf):''}</span>`;
+    return{T:a.T,html:`<tr><td><span class="t k gn">${esc(a.name)}</span>${note}${bar}</td>${cell(m.cf?a.D:null,'dec')}${cell(a.T,'k')}</tr>`}});
+  if(m.via)rows.push({T:m.via.V,html:`<tr><td><span class="t c gn">M/A</span><br><span class="s">Last approach at DEST with a divert to ${esc(m.via.name)} still possible after a missed approach. Compare MCDU LAST EXIT</span></td>${cell(null)}${cell(m.via.V,'c')}</tr>`});
+  rows.sort((x,y)=>y.T-x.T);
+  const dest=m.C!=null?`<tr><td><span class="t r gn">DEST floor</span><br><span class="s">Leave the hold for DEST by this. Below = MAYDAY FUEL (12.22.13.4)</span></td>${cell(null)}${cell(m.C,'r')}</tr>`:
+    `<tr style="opacity:.6"><td colspan="3"><span class="s">DEST floor and missed approach line: optional. Open the optional section below to add them.</span></td></tr>`;
+  const off=m.alts.filter(a=>!a.gate||a.T==null);
+  lad.innerHTML='<tr><td class="s">Gate, kg FOB</td><td class="n s">Decide</td><td class="n s">Leave</td></tr>'+rows.map(r=>r.html).join('')+dest+
+    off.map(a=>`<tr style="opacity:.5"><td colspan="3"><span class="s">${esc(a.name)}: ${a.T==null?'no alternate fuel from hold entered':'not usable (unticked)'}</span></td></tr>`).join('');
+  const marks=[...(m.cf?m.live.map(a=>({lab:'decide on '+a.name,T:a.D})):[]),...m.live.map(a=>({lab:'leave for '+a.name,T:a.T})),...(m.via?[{lab:'missed approach + '+m.via.name,T:m.via.V}]:[]),...(m.C!=null?[{lab:'DEST floor',T:m.C}]:[])].sort((x,y)=>y.T-x.T);
+  const next=m.cur==null?marks[0]:marks.find(x=>x.T<=m.cur);
+  if(next){const mv=m.mins(next.T),t=tm(next.T);
+    $('nextCap').textContent=(m.cur==null?'First gate: ':'Next gate: ')+next.lab;
+    $('nextBig').textContent=kg(next.T)+' kg';
+    $('nextSub').textContent=m.cur==null?'Watch the FOB against the gates below.':`FOB ${kg(m.cur)}${mv!=null?` · ${Math.max(0,Math.floor(mv))} min of holding away`:''}${t?' · about '+t:''}`}
+  else{$('nextCap').textContent=marks.length?(m.C!=null?'Below DEST floor':'Below every alternate gate'):'No gates yet';$('nextBig').textContent=marks.length&&m.C!=null?'MAYDAY FUEL':'—';$('nextSub').textContent=marks.length?'':'Enter alternate fuel from the hold for at least one alternate.'}
+  let msg,cls;
+  if(m.cur==null){msg='Gates are set. Enter FOB to see where you stand.';cls=''}
+  else if(m.C!=null&&m.cur<m.C){msg='Predicted landing fuel below FRF: MAYDAY, MAYDAY, MAYDAY, FUEL (12.22.13.4).';cls='bad'}
+  else if(m.commitAt==null){msg=m.commitGate?'No usable alternate: committed to DEST now, declare MINIMUM FUEL (12.22.13.3).':'No usable alternate and commit conditions not met: leave for the nearest suitable aerodrome now.';cls='bad'}
+  else if(m.cur<m.commitAt){msg=m.commitGate?'Below every alternate gate. Committed to DEST: MINIMUM FUEL (12.22.13.3).':'Below the last alternate gate without commit conditions met: divert now.';cls='warn'}
+  else{const av=m.live.filter(a=>m.cur>=a.T),win=av.filter(a=>m.cur<a.D);
+    msg=`${av.length} alternate${av.length>1?'s':''} still reachable.`;cls='ok';
+    if(win.length){msg+=` Inside the ${m.coord} min coordination window for ${win.map(a=>a.name).join(', ')}: decide now.`;cls='warn'}
+    if(m.via&&m.cur<m.via.V)msg+=` Below ${kg(m.via.V)}: a missed approach at DEST no longer leaves alternate fuel + FRF.`}
+  if(m.cur!=null){
+    if(m.eat==null&&(m.C==null||m.cur>=m.C))msg+=' No EAT: request delay information from ATC (12.22.13.1).';
+    else if(m.eat!=null&&m.refT!=null&&m.refF!=null&&m.ff){
+      const atEat=m.refF-(((m.eat-m.refT)+1440)%1440)*m.ff;
+      if(m.commitAt!=null&&atEat>=m.commitAt+m.cf)msg+=` FOB at EAT ${kg(atEat)}: alternates still open.`;
+      else if(m.commitAt!=null&&atEat>=m.commitAt)msg+=` FOB at EAT ${kg(atEat)}: an alternate is open only if the diversion is coordinated before the EAT.`;
+      else if(m.C==null||atEat>=m.C)msg+=m.commitGate?` FOB at EAT ${kg(atEat)}: needs commit to DEST + MINIMUM FUEL.`:` FOB at EAT ${kg(atEat)}: below the alternate gates and commit conditions not met, divert.`;
+      else msg+=` FOB at EAT ${kg(atEat)}: below DEST floor. EAT not acceptable.`;
+    }}
+  if(m.noFF)msg+=' Enter the holding fuel flow to add the coordination fuel to the decide gates.';
+  setStatus(msg,cls);
+  let chk=m.C==null?'':m.below.length?`<span class="r">✗ ${m.below.map(a=>esc(a.name)).join(', ')} gate at or below the DEST floor: recheck the figures.</span>`:'✓ Every alternate gate sits above the DEST floor';
+  if(m.act!=null&&m.ff){const hi=m.act>m.ff*1.1;chk+=`${chk?'<br>':''}<span class="${hi?'r':''}">${hi?'✗':'✓'} Actual burn since entry ${m.act.toFixed(0)} kg/min against ${m.ff.toFixed(0)} planned.${hi?' Update the fuel flow. Any unexplained difference: consider a fuel leak (FCTM PR-AEP-FUEL).':''}</span>`}
+  $('chk').innerHTML=chk;
+  const le=n('lastExit'),fa=m.alts.find(a=>a.id===$('fmsAlt').value);
+  if(le==null)$('xchk').textContent='';
+  else if(!fa||fa.V==null)$('xchk').textContent='Enter the fuel burned from the hold to landing and the From DEST figure for that alternate to compare.';
+  else{const lk=le<100?le*1000:le,d=fa.V-lk;
+    $('xchk').innerHTML=`App: ${kg(fa.V)} kg · FMS LAST EXIT: ${kg(lk)} kg · difference ${d>=0?'+':'−'}${kg(Math.abs(d))} kg. ${Math.abs(d)>300?'<span class="r">More than 300 kg apart: check the FMS ALTN, FINAL and MIN DEST FOB on FUEL PRED, and the vector allowance here.</span>':'Within 300 kg.'}`}
+  drawTape();tod();
+}
+function setStatus(t,c){const s=$('status');s.textContent=t;s.className='status'+(c?' '+c:'')}
+
+/* before-TOD check, OM-A 12.22.10.4a */
+function tod(){
+  const ef=n('tEfob'),frf=n('frf'),a=alts.find(x=>x.id===$('tAlt').value),d=a?num(a.d):null,o=$('tOut');
+  if(ef==null||frf==null||d==null){o.textContent='Enter EFOB at DEST and the alternate\'s From DEST figure.';o.className='status';return}
+  const vis=$('tVis').checked,req=d+(vis?frf/2:frf),mar=ef-req;
+  o.textContent=mar>=0?`Meets ALTN ${kg(d)} + ${vis?'15':'30'} min holding = ${kg(req)} kg, margin ${kg(mar)} kg.`:
+    `Short by ${kg(-mar)} kg of ALTN ${kg(d)} + ${vis?'15':'30'} min holding = ${kg(req)} kg. Start in-flight fuel replanning (12.22.10.5). Voyage Report if mitigation measures are adopted (12.22.14).`;
+  o.className='status '+(mar>=0?'ok':'warn');
+}
+
+const tape=$('tape');
+function drawTape(){
+  const W=tape.clientWidth,H=tape.clientHeight,m=model;
+  if(!W||!H)return;
+  if(!m||!m.ok){tape.innerHTML='';return}
+  const cs=getComputedStyle(document.documentElement),col=v=>cs.getPropertyValue(v).trim();
+  const floor=m.C!=null?m.C:m.frf;
+  const top=Math.max(m.fob||0,m.cur||0,floor,m.via?m.via.V:0,...m.live.map(a=>a.D))*1.06,pad=10;
+  const y=v=>pad+(1-v/top)*(H-2*pad),x0=4,bw=Math.min(36,W*0.26),F='font-family="Barlow Condensed, Arial Narrow, sans-serif" font-weight="700"';
+  let s=`<rect x="${x0}" y="${y(top)}" width="${bw}" height="${y(0)-y(top)}" rx="6" fill="none" stroke="${col('--line')}"/>`;
+  const lv=m.live.map(a=>a.T);
+  const zones=[[top,lv[0]??floor,col('--ok')]];
+  for(let i=0;i<lv.length-1;i++)zones.push([lv[i],lv[i+1],col('--cy')]);
+  if(lv.length)zones.push([lv[lv.length-1],floor,col('--warn')]);
+  zones.push([floor,0,col('--red')]);
+  for(const[a,b,c]of zones)s+=`<rect x="${x0+1}" y="${y(a)}" width="${bw-2}" height="${Math.max(0,y(b)-y(a))}" fill="${c}" opacity=".22"/>`;
+  const mk=[...m.live.map(a=>({l:esc(a.name.slice(0,6)),T:a.T,c:col('--mag')})),...(m.via?[{l:'M/A',T:m.via.V,c:col('--cy')}]:[]),{l:m.C!=null?'DEST':'FRF',T:floor,c:col('--red')}].sort((p,q)=>q.T-p.T);
+  let lastY=-99;
+  for(const k of mk){const yy=y(k.T),ty=Math.max(yy+5,lastY+15);lastY=ty;
+    s+=`<line x1="${x0}" x2="${x0+bw+6}" y1="${yy}" y2="${yy}" stroke="${k.c}" stroke-width="2"/><text x="${x0+bw+10}" y="${ty}" fill="${k.c}" ${F} font-size="${W<130?13:15}">${k.l} ${(k.T/1000).toFixed(1)}</text>`}
+  if(m.cf){const nx=m.cur==null?m.live[0]:m.live.find(a=>m.cur>=a.T);if(nx)s+=`<rect x="${x0+1}" y="${y(nx.D)}" width="${bw-2}" height="${Math.max(0,y(nx.T)-y(nx.D))}" fill="${col('--co')}" opacity=".75"/>`;
+    for(const a of m.live){const yy=y(a.D);s+=`<line x1="${x0}" x2="${x0+bw}" y1="${yy}" y2="${yy}" stroke="${col('--co')}" stroke-width="1.5" stroke-dasharray="3 3"/>`}}
+  if(m.cur!=null){const yc=y(m.cur);
+    s+=`<path d="M${x0+bw+2} ${yc} l10 -7 v14z" fill="${col('--ink')}"/><line x1="${x0}" x2="${x0+bw}" y1="${yc}" y2="${yc}" stroke="${col('--ink')}" stroke-width="3"/>`;
+    s+=`<text x="${x0}" y="${Math.max(14,yc-8)}" fill="${col('--ink')}" ${F} font-size="14">FOB ${(m.cur/1000).toFixed(1)}T</text>`}
+  tape.innerHTML=s;
+}
+const ro=new ResizeObserver(drawTape);ro.observe(tape);
+
+/* mini map. Hold fixes: AIP Singapore ENR 3.6 and AD 2 WSSS. Aerodromes: approximate reference points */
+const dm=s=>{const m=s.match(/^(\d{2,3})(\d{2})(\d{2})([NSEW])$/);return (+m[1]+m[2]/60+m[3]/3600)*(/[SW]/.test(m[4])?-1:1)};
+const POS={MABAL:['032826N','1051236E'],KILOT:['030217N','1044023E'],PASPU:['015915N','1040618E'],NYLON:['013657N','1040624E'],HOSBA:['011948N','1042418E'],KEXAS:['011019N','1044818E'],KARTO:['011124N','1053343E'],UGEBO:['003813N','1052432E'],REPOV:['001623N','1040300E'],REMES:['004342N','1035735E'],SAMKO:['010530N','1035255E'],BOBAG:['010230N','1032954E'],VAMPO:['005833N','1032525E']};
+for(const k in POS)POS[k]=[dm(POS[k][0]),dm(POS[k][1])];
+const APT={WSSS:[1.3592,103.9894],WSAP:[1.3604,103.9095],WIDD:[1.1210,104.1187],WMKJ:[1.6413,103.6696],WMKK:[2.7456,101.7100],WMSA:[3.1306,101.5493],WMKM:[2.2634,102.2515],WMKP:[5.2971,100.2769],WMKI:[4.5680,101.0920],WMKD:[3.7754,103.2090],WIBB:[0.4608,101.4446],WIMM:[3.6422,98.8853],WIPP:[-2.8983,104.7000],WIOO:[-0.1507,109.4040],WBGG:[1.4847,110.3469],WIII:[-6.1256,106.6559]};
+const LOFF={WSSS:[9,4,'start'],WSAP:[-9,-5,'end'],WMKJ:[-9,-7,'end'],WIDD:[9,14,'start']};
+const rad=x=>x*Math.PI/180;
+function gc(a,b){const p1=rad(a[0]),p2=rad(b[0]),dl=rad(b[1]-a[1]);
+  const h=Math.sin((p2-p1)/2)**2+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+  const d=2*3440.065*Math.asin(Math.sqrt(h));
+  const br=(Math.atan2(Math.sin(dl)*Math.cos(p2),Math.cos(p1)*Math.sin(p2)-Math.sin(p1)*Math.cos(p2)*Math.cos(dl))*180/Math.PI+360)%360;
+  return{d,br}}
+function holdPos(){
+  if($('hold').value!=='OTHER')return POS[$('hold').value]||null;
+  const la=n('olat'),lo=n('olon');return la!=null&&lo!=null&&Math.abs(la)<=90&&Math.abs(lo)<=180?[la,lo]:null}
+const mapEl=$('map');
+function drawMap(){
+  const hp=holdPos(),hn=holdName();
+  const pts=[{n:'WSSS',p:APT.WSSS,k:'dest'},...alts.map(a=>({n:a.name,p:APT[a.name]||null,k:a.gate?'alt':'off'}))];
+  const noPos=pts.filter(x=>!x.p).map(x=>x.n);
+  /* distance list */
+  const from=hp||APT.WSSS,fl=hp?hn:'WSSS';
+  $('mapList').innerHTML=`<tr><td class="s">From ${esc(fl)} to</td><td class="n s">nm</td><td class="n s">°T</td></tr>`+
+    pts.filter(x=>x.p&&!(x.n==='WSSS'&&!hp)).map(x=>{const g=gc(from,x.p);
+      return `<tr${x.k==='off'?' style="opacity:.5"':''}><td><span class="t ${x.k==='dest'?'':'k'}">${esc(x.n)}</span>${x.k==='dest'?' <span class="s">destination</span>':x.k==='off'?' <span class="s">not usable</span>':''}</td><td class="n">${Math.round(g.d)}</td><td class="n">${String(Math.round(g.br)%360).padStart(3,'0')}</td></tr>`}).join('');
+  $('mapNote').textContent=(hp?'':`No position stored for ${hn}: distances are shown from WSSS. Enter its latitude and longitude under Hold to place it. `)+(noPos.length?`No position stored for ${noPos.join(', ')}. `:'')+'Straight-line distance and true bearing, not track miles.';
+  const W=mapEl.clientWidth,H=mapEl.clientHeight;if(!W||!H)return;
+  const cs=getComputedStyle(document.documentElement),col=v=>cs.getPropertyValue(v).trim();
+  const core=[APT.WSSS,...(hp?[hp]:[])],bx=[Math.min(...core.map(p=>p[0]))-1.5,Math.max(...core.map(p=>p[0]))+1.5,Math.min(...core.map(p=>p[1]))-1.5,Math.max(...core.map(p=>p[1]))+1.5];
+  for(const x of pts)x.far=!!x.p&&x.n!=='WSSS'&&(x.p[0]<bx[0]||x.p[0]>bx[1]||x.p[1]<bx[2]||x.p[1]>bx[3]);
+  const all=[...pts.filter(x=>x.p&&!x.far).map(x=>x.p),...(hp?[hp]:[])];
+  let la0=Math.min(...all.map(p=>p[0])),la1=Math.max(...all.map(p=>p[0])),lo0=Math.min(...all.map(p=>p[1])),lo1=Math.max(...all.map(p=>p[1]));
+  const padX=72,padY=34,sc=Math.min((W-2*padX)/Math.max(lo1-lo0,.5),(H-2*padY)/Math.max(la1-la0,.5));
+  const cx=(lo0+lo1)/2,cy=(la0+la1)/2,X=lo=>W/2+(lo-cx)*sc,Y=la=>H/2-(la-cy)*sc;
+  const F='font-family="Barlow Condensed, Arial Narrow, sans-serif" font-weight="700"',halo=`paint-order="stroke" stroke="${col('--bg')}" stroke-width="4" stroke-linejoin="round"`;
+  let s='';
+  for(let d=Math.ceil(lo0-3);d<=lo1+3;d++){const x=X(d);if(x>0&&x<W)s+=`<line x1="${x}" x2="${x}" y1="0" y2="${H}" stroke="${col('--line')}"/><text x="${x+3}" y="${H-5}" fill="${col('--mute')}" font-size="11" font-family="Barlow, sans-serif">${d}°E</text>`}
+  for(let d=Math.ceil(la0-3);d<=la1+3;d++){const y=Y(d);if(y>0&&y<H)s+=`<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="${col('--line')}"/><text x="4" y="${y-3}" fill="${col('--mute')}" font-size="11" font-family="Barlow, sans-serif">${Math.abs(d)}°${d<0?'S':'N'}</text>`}
+  /* other holds, faint */
+  for(const[l,h]of HOLDS){if(h===$('hold').value)continue;const p=POS[h],x=X(p[1]),y=Y(p[0]);if(x<6||x>W-6||y<6||y>H-6)continue;
+    s+=`<circle cx="${x}" cy="${y}" r="2.5" fill="${col('--mute')}" opacity=".6"/><text x="${x+5}" y="${y+4}" fill="${col('--mute')}" font-size="11" font-family="Barlow, sans-serif" opacity=".8">${l}</text>`}
+  const org=hp||APT.WSSS,ox=X(org[1]),oy=Y(org[0]);
+  for(const x of pts){if(!x.far)continue;const tx=X(x.p[1]),ty=Y(x.p[0]),dx=tx-ox,dy=ty-oy,mg=16;
+    let tt=1;if(dx>0)tt=Math.min(tt,(W-mg-ox)/dx);if(dx<0)tt=Math.min(tt,(mg-ox)/dx);if(dy>0)tt=Math.min(tt,(H-mg-oy)/dy);if(dy<0)tt=Math.min(tt,(mg-oy)/dy);
+    const ex=ox+dx*tt,ey=oy+dy*tt,ang=Math.atan2(dy,dx)*180/Math.PI,c=x.k==='alt'?col('--mag'):col('--mute'),lft=ex<W/2;
+    s+=`<line x1="${ox}" y1="${oy}" x2="${ex}" y2="${ey}" stroke="${c}" stroke-width="1.5" stroke-dasharray="5 4" opacity=".8"/><path d="M0 0 L-13 -6 L-13 6z" transform="translate(${ex} ${ey}) rotate(${ang})" fill="${c}"/>`;
+    s+=`<text x="${lft?ex+6:ex-6}" y="${ey<26?ey+22:ey-10}" text-anchor="${lft?'start':'end'}" fill="${c}" ${F} font-size="15" ${halo}>${esc(x.n.slice(0,6))} ${Math.round(gc(org,x.p).d)} nm</text>`}
+  if(hp)for(const x of pts)if(x.p&&!x.far)s+=`<line x1="${X(hp[1])}" y1="${Y(hp[0])}" x2="${X(x.p[1])}" y2="${Y(x.p[0])}" stroke="${x.k==='dest'?col('--ink'):x.k==='alt'?col('--mag'):col('--mute')}" stroke-width="${x.k==='dest'?2:1.5}" ${x.k==='dest'?'':'stroke-dasharray="5 4"'} opacity="${x.k==='off'?.4:.8}"/>`;
+  for(const x of pts){if(!x.p||x.far)continue;const px=X(x.p[1]),py=Y(x.p[0]),c=x.k==='dest'?col('--ink'):x.k==='alt'?col('--mag'):col('--mute'),o0=LOFF[x.n]||[9,4,'start'],o=o0[2]==='start'&&px+o0[0]+74>W?[-9,o0[1],'end']:o0[2]==='end'&&px-84<0?[9,o0[1],'start']:o0;
+    s+=x.k==='dest'?`<rect x="${px-5}" y="${py-5}" width="10" height="10" fill="${c}"/>`:`<circle cx="${px}" cy="${py}" r="5" fill="${c}"/>`;
+    s+=`<text x="${px+o[0]}" y="${py+o[1]}" text-anchor="${o[2]}" fill="${c}" ${F} font-size="15" ${halo}>${esc(x.n.slice(0,6))}${hp&&x.k!=='off'?' '+Math.round(gc(hp,x.p).d):''}</text>`}
+  if(hp){const px=X(hp[1]),py=Y(hp[0]),right=px<W*0.6;
+    s+=`<path d="M${px} ${py-8} L${px+7} ${py+6} L${px-7} ${py+6}z" fill="${col('--cy')}" stroke="${col('--bg')}" stroke-width="1.5"/><text x="${Math.min(Math.max(px,34),W-34)}" y="${py>H-30?py-13:py+23}" text-anchor="middle" fill="${col('--cy')}" ${F} font-size="16" ${halo}>${esc(hn.slice(0,8))}</text>`}
+  mapEl.innerHTML=s;
+}
+const ro2=new ResizeObserver(drawMap);ro2.observe(mapEl);
+
+/* all-holds table */
+function table(){
+  const frf=n('frf'),fob=n('fob'),ff=n('ff'),vec=n('vec')||0,ck=holdKey();
+  $('hth').innerHTML='<tr><th>Hold</th><th>APP</th>'+alts.map(a=>`<th>${esc(a.name)}</th>`).join('')+'<th>DEST</th><th>Min</th></tr>';
+  const keys=HOLDS.map(h=>h[1]).concat(Object.keys(hd).filter(k=>k.startsWith('OTHER:')&&k!=='OTHER:'));
+  const c=v=>v==null?'<span class="gap">—</span>':kg(v);
+  $('ht').innerHTML=keys.map(k=>{
+    const d=hd[k]||{},t=d.trips||{},app=num(d.app);
+    const L=(HOLDS.find(h=>h[1]===k)||['·'])[0],name=k.startsWith('OTHER:')?k.slice(6):k;
+    const trig=alts.map(a=>{const tr=num(t[a.id]);return tr!=null&&frf!=null?tr+frf:null});
+    const usable=alts.map((a,i)=>a.gate?trig[i]:null).filter(v=>v!=null);
+    const topT=usable.length?Math.max(...usable):null;
+    const mn=topT!=null&&fob!=null&&ff>0?Math.floor((fob-topT)/ff):null;
+    const C=app!=null&&frf!=null?app+vec+frf:null;
+    return `<tr data-k="${esc(k)}" class="${k===ck?'sel':''}"><td>${esc(L)}: ${esc(name)}</td><td>${c(app)}</td>${trig.map(v=>`<td>${c(v)}</td>`).join('')}<td>${c(C)}</td><td>${mn==null?'<span class="gap">—</span>':mn<0?'passed':mn}</td></tr>`}).join('');
+}
+$('ht').addEventListener('click',e=>{const tr=e.target.closest('tr');if(!tr)return;const k=tr.dataset.k;
+  if(k.startsWith('OTHER:')){$('hold').value='OTHER';$('fix').value=k.slice(6)}else $('hold').value=k;carry();loadHold();update()});
+
+function update(){$('alts').classList.toggle('showref',$('showRef').checked);calc();render();table();drawMap();saveAll()}
+for(const i of ids)$(i).addEventListener('input',()=>{if(i==='app')cur().app=$('app').value;update()});
+$('ac').addEventListener('change',()=>{$('frf').value=FRFREF[$('ac').value]||'';update()});
+$('hold').addEventListener('change',()=>{carry();loadHold();update()});
+$('fix').addEventListener('change',()=>{carry();loadHold();update()});
+$('ex').addEventListener('click',()=>{
+  loadGlobal(ex.g);
+  for(const d of DEFAULT_ALTS)if(!alts.some(a=>a.id===d.id))alts.push({...d,d:String(PRE[d.name].d)});
+  const h=cur();h.app=String(ex.app);for(const id in ex.trips)h.trips[id]=String(ex.trips[id]);
+  for(const a of alts)if(a.id in ex.trips)a.gate=true;
+  loadHold();update();
+});
+$('clr').addEventListener('click',()=>{for(const i of ids){if(['hold','ac','fmsAlt','tAlt','olat','olon'].includes(i))continue;const e=$(i);e.type==='checkbox'?e.checked=false:e.value=''}
+  const h=cur();h.app='';h.trips={};loadHold();update()});
+$('copy').addEventListener('click',async()=>{
+  const m=model;if(!m||!m.ok)return;
+  const tt=T=>{const c=m.clk(T);return c==null?'':' ('+hhmm(c)+')'};
+  const L=[`${ACN[$('ac').value]||''} | HOLD ${holdName()}${m.cur!=null?' | FOB '+kg(m.cur):''} | FRF ${kg(m.frf)}${m.cf?` | ${m.coord} min coordination = ${kg(m.cf)} kg`:''}`];
+  m.live.forEach((a,i)=>L.push(`${a.name}: ${m.cf?'decide '+kg(a.D)+tt(a.D)+', ':''}leave ${kg(a.T)}${tt(a.T)} = diversion ${kg(a.trip)} + FRF${i===m.live.length-1?(m.commitGate?' | below: commit + MIN FUEL':' | commit conditions not met'):''}`));
+  if(m.via)L.push(`M/A ${m.via.name}: ${kg(m.via.V)}${tt(m.via.V)} = last DEST approach with a divert option`);
+  if(m.C!=null)L.push(`DEST floor: ${kg(m.C)}${tt(m.C)} | below = MAYDAY FUEL`);
+  const off=m.alts.filter(a=>!a.gate||a.T==null);if(off.length)L.push('NOT USED: '+off.map(a=>a.name).join(', '));
+  const b=$('copy');try{await navigator.clipboard.writeText(L.join('\n'));b.textContent='Copied'}catch(_){b.textContent='Copy blocked'}setTimeout(()=>b.textContent='Copy brief',1500)});
+
+/* start */
+fillAltSelects();
+if(saved){loadGlobal(saved);if(!('coord' in saved))$('coord').value=15}else{loadGlobal(ex.g);const h=cur();h.app=String(ex.app);for(const id in ex.trips)h.trips[id]=String(ex.trips[id])}
+if(!$('ac').value)$('ac').value='A320CEO';
+carry();loadHold();if(saved)for(const i of['fmsAlt','tAlt'])if(saved[i]&&alts.some(a=>a.id===saved[i]))$(i).value=saved[i];
+update();
+
+}
+</script>
+<script>if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
+</body>
+</html>
